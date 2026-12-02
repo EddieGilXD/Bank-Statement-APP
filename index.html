@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="es">
 <head>
   <meta charset="UTF-8">
-  <title>3-Column Bank Statement Scanner (Zero AI)</title>
+  <title>Escáner de Estado de Cuenta (Débito / Crédito / Saldo)</title>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <style>
     * { box-sizing: border-box; }
@@ -30,8 +30,8 @@
       flex-wrap: wrap;
       gap: 12px;
     }
-    .top-bar h2 { margin: 0; font-size: 1.2rem; }
-    .controls { display: flex; align-items: center; gap: 10px; }
+    .top-bar h2 { margin: 0; font-size: 1.15rem; }
+    .controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
     button {
       background: #1a73e8;
       color: white;
@@ -54,7 +54,7 @@
 
     /* Left Column: Image Preview */
     .left-panel {
-      flex: 0.9;
+      flex: 0.95;
       background: #fff;
       border-radius: 8px;
       box-shadow: 0 1px 3px rgba(0,0,0,0.08);
@@ -65,13 +65,15 @@
     }
     .panel-header {
       font-weight: 600;
-      font-size: 0.95rem;
+      font-size: 0.9rem;
       color: #444;
       padding-bottom: 10px;
       border-bottom: 1px solid #eee;
       margin-bottom: 12px;
       display: flex;
       justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
     }
     .preview-wrapper {
       flex: 1;
@@ -99,7 +101,7 @@
 
     /* Right Column: 3-Column Table & Pinned Totals */
     .right-panel {
-      flex: 1.3;
+      flex: 1.25;
       background: #fff;
       border-radius: 8px;
       box-shadow: 0 1px 3px rgba(0,0,0,0.08);
@@ -108,10 +110,10 @@
       overflow: hidden;
     }
     .right-header {
-      padding: 16px 16px 10px 16px;
+      padding: 14px 16px 10px 16px;
       border-bottom: 1px solid #eee;
       font-weight: 600;
-      font-size: 0.95rem;
+      font-size: 0.92rem;
       color: #444;
       display: flex;
       justify-content: space-between;
@@ -135,15 +137,15 @@
       z-index: 1;
     }
     td {
-      padding: 8px 6px;
+      padding: 7px 6px;
       border-bottom: 1px solid #f0f0f0;
-      font-size: 0.9rem;
+      font-size: 0.88rem;
     }
     th.num-col, td.num-col { text-align: right; font-variant-numeric: tabular-nums; }
     tr.excluded { opacity: 0.4; text-decoration: line-through; }
 
     .edit-amount {
-      width: 88px;
+      width: 92px;
       text-align: right;
       padding: 4px 5px;
       border: 1px solid #ddd;
@@ -155,8 +157,12 @@
       border: 1px solid #ddd;
       border-radius: 4px;
       font-size: 0.82rem;
+      font-weight: 600;
       background: #fff;
     }
+    .col-select.debito { color: #c5221f; border-color: #f4c7c3; background: #fce8e6; }
+    .col-select.credito { color: #137333; border-color: #ceead6; background: #e6f4ea; }
+    .col-select.saldo { color: #174ea6; border-color: #d2e3fc; background: #e8f0fe; }
 
     /* Pinned 3-Column Totals Footer */
     .sum-footer {
@@ -209,52 +215,53 @@
 <body>
 
   <div class="top-bar">
-    <h2>3-Column Statement Scanner (Débito / Crédito / Saldo)</h2>
+    <h2>Escáner de Estado de Cuenta (Débito / Crédito / Saldo)</h2>
     <div class="controls">
       <input type="file" id="fileInput" accept="image/*">
-      <button id="scanBtn" onclick="processImage()" disabled>Scan & Sum</button>
+      <button id="scanBtn" onclick="processImage()" disabled>Escanear y Sumar</button>
     </div>
-    <div id="status">Select or paste (Ctrl+V) a screenshot</div>
+    <div id="status">Sube o pega (Ctrl+V) una captura</div>
   </div>
 
   <div class="split-container">
     <!-- LEFT: Screenshot Preview -->
     <div class="left-panel">
       <div class="panel-header">
-        <span>Screenshot Preview</span>
-        <label style="font-weight: normal; font-size: 0.85rem;">
-          <input type="checkbox" id="darkModeToggle"> Dark Mode
-        </label>
+        <span>Vista Previa</span>
+        <div style="display:flex; gap:12px; font-weight:normal; font-size:0.82rem;">
+          <label><input type="checkbox" id="includeSaldoAnterior"> Incluir Saldo Anterior</label>
+          <label><input type="checkbox" id="darkModeToggle"> Modo Oscuro</label>
+        </div>
       </div>
       <div class="preview-wrapper" id="dropZone">
         <div class="placeholder-text" id="placeholderText">
-          Upload, drag & drop, or press <b>Ctrl+V</b> to paste a screenshot
+          Sube, arrastra o presiona <b>Ctrl+V</b> para pegar la captura del estado de cuenta
         </div>
-        <img id="previewImg" alt="Bank statement preview">
+        <img id="previewImg" alt="Vista previa">
       </div>
     </div>
 
     <!-- RIGHT: 3-Column Table & Bottom Totals -->
     <div class="right-panel">
       <div class="right-header">
-        <span id="headerDetectBadge">Detected Transactions</span>
-        <button onclick="addManualRow()" style="padding: 4px 10px; font-size: 0.8rem; background: #5f6368;">+ Add Row</button>
+        <span id="headerDetectBadge">Movimientos Detectados</span>
+        <button onclick="addManualRow()" style="padding: 4px 10px; font-size: 0.8rem; background: #5f6368;">+ Agregar Fila</button>
       </div>
 
       <div class="table-scroll">
         <table>
           <thead>
             <tr>
-              <th style="width: 34px;">Use</th>
-              <th>Row Text</th>
-              <th style="width: 95px;">Column</th>
-              <th class="num-col" style="width: 105px;">Amount</th>
+              <th style="width: 34px;">Usar</th>
+              <th>Descripción / Fila</th>
+              <th style="width: 105px;">Columna</th>
+              <th class="num-col" style="width: 105px;">Monto</th>
             </tr>
           </thead>
           <tbody id="resultsBody">
             <tr>
               <td colspan="4" style="text-align:center; color:#888; padding: 30px;">
-                No amounts scanned yet.
+                Aún no se ha escaneado ninguna imagen.
               </td>
             </tr>
           </tbody>
@@ -265,15 +272,15 @@
       <div class="sum-footer">
         <div class="total-box debito">
           <div class="total-label">Total Débito (<span id="countDebito">0</span>)</div>
-          <div class="total-value" id="sumDebito">$0.00</div>
+          <div class="total-value" id="sumDebito">0.00</div>
         </div>
         <div class="total-box credito">
           <div class="total-label">Total Crédito (<span id="countCredito">0</span>)</div>
-          <div class="total-value" id="sumCredito">$0.00</div>
+          <div class="total-value" id="sumCredito">0.00</div>
         </div>
         <div class="total-box saldo">
           <div class="total-label">Total Saldo (<span id="countSaldo">0</span>)</div>
-          <div class="total-value" id="sumSaldo">$0.00</div>
+          <div class="total-value" id="sumSaldo">0.00</div>
         </div>
       </div>
     </div>
@@ -298,7 +305,7 @@
       previewImg.style.display = 'block';
       placeholderText.style.display = 'none';
       scanBtn.disabled = false;
-      statusEl.innerText = 'Ready to scan';
+      statusEl.innerText = 'Listo para escanear';
     }
 
     fileInput.addEventListener('change', (e) => loadPreview(e.target.files[0]));
@@ -323,6 +330,7 @@
       if (e.dataTransfer.files[0]) loadPreview(e.dataTransfer.files[0]);
     });
 
+    // Scale 2.5x + sharpen contrast so thin grid borders don't merge with numbers
     function preprocessImage(file) {
       const isDarkMode = document.getElementById('darkModeToggle').checked;
       return new Promise((resolve) => {
@@ -331,8 +339,11 @@
           const canvas = document.getElementById('preprocessCanvas');
           const ctx = canvas.getContext('2d');
 
-          canvas.width = img.width * 2;
-          canvas.height = img.height * 2;
+          const scale = 2.5;
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
           ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
           const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
@@ -344,11 +355,11 @@
               r = 255 - r; g = 255 - g; b = 255 - b;
             }
             const avg = 0.299 * r + 0.587 * g + 0.114 * b;
-            const color = avg > 160 ? 255 : (avg < 90 ? 0 : avg);
+            const color = avg > 175 ? 255 : (avg < 100 ? 0 : avg);
             data[i] = data[i + 1] = data[i + 2] = color;
           }
           ctx.putImageData(imageData, 0, 0);
-          resolve({ dataUrl: canvas.toDataURL('image/png'), width: canvas.width });
+          resolve({ dataUrl: canvas.toDataURL('image/png'), width: canvas.width, height: canvas.height });
         };
         img.src = URL.createObjectURL(file);
       });
@@ -358,34 +369,45 @@
       if (!currentFile) return;
 
       scanBtn.disabled = true;
-      statusEl.innerText = 'Enhancing image...';
+      statusEl.innerText = 'Mejorando nitidez de imagen...';
 
-      const { dataUrl, width } = await preprocessImage(currentFile);
+      const { dataUrl, width, height } = await preprocessImage(currentFile);
 
-      statusEl.innerText = 'Scanning columns (local OCR)...';
-      const worker = await Tesseract.createWorker('eng');
+      statusEl.innerText = 'Detectando columnas Débito / Crédito / Saldo...';
+      // Load Spanish ('spa') + English ('eng') for accurate accent & table detection
+      const worker = await Tesseract.createWorker(['spa', 'eng']);
       const { data } = await worker.recognize(dataUrl);
       await worker.terminate();
 
-      parseColumnsByCoordinates(data, width);
+      parseColumnsByCoordinates(data, width, height);
       scanBtn.disabled = false;
-      statusEl.innerText = 'Scan complete';
+      statusEl.innerText = 'Escaneo completado';
     }
 
-    // Normalize accents (e.g., "Débito" -> "debito")
-    function normalizeWord(str) {
-      return str.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z]/g, "");
+    // Fuzzy matcher tolerant to OCR noise around table borders (e.g., "|Débito", "Crédlto", "SaIdo")
+    function classifyHeaderWord(rawWord) {
+      const clean = rawWord
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/1/g, "i")
+        .replace(/0/g, "o")
+        .replace(/[^a-z]/g, "");
+
+      if (clean.includes("debito") || clean.includes("debit") || /^deb/.test(clean)) return "debito";
+      if (clean.includes("credito") || clean.includes("credit") || /^cred/.test(clean)) return "credito";
+      if (clean.includes("saldo") || clean.includes("balance") || /^sald/.test(clean)) return "saldo";
+      return null;
     }
 
-    // Parse numbers handling both US (1,234.56) and Latin/European (1.234,56) formats
     function parseCurrencyString(raw) {
+      // Strip leading/trailing border pipes or currency symbols
       let cleaned = raw.replace(/[^\d.,-]/g, '');
       if (!cleaned) return NaN;
 
       const lastComma = cleaned.lastIndexOf(',');
       const lastDot = cleaned.lastIndexOf('.');
 
-      // If comma appears after dot (e.g. 1.250,50), comma is the decimal separator
       if (lastComma > lastDot) {
         cleaned = cleaned.replace(/\./g, '').replace(',', '.');
       } else {
@@ -394,78 +416,117 @@
       return parseFloat(cleaned);
     }
 
-    function parseColumnsByCoordinates(ocrData, imageWidth) {
+    function parseColumnsByCoordinates(ocrData, imageWidth, imageHeight) {
       detectedItems = [];
-      let headerX = { debito: null, credito: null, saldo: null };
-      let headerY = 0;
+      const includeSaldoAnterior = document.getElementById('includeSaldoAnterior').checked;
 
-      // 1. Locate X-coordinates of "Debito", "Credito", and "Saldo" column headers
+      // Store both centerX and rightX (x1) since bank numbers are right-aligned
+      let headers = { debito: null, credito: null, saldo: null };
+      let headerRowY = null;
+
+      // 1. Scan all words to locate the header row containing Debito / Credito / Saldo
       ocrData.words.forEach(w => {
-        const clean = normalizeWord(w.text);
-        const centerX = (w.bbox.x0 + w.bbox.x1) / 2;
-
-        if (clean.includes('debito') || clean.includes('debit')) {
-          headerX.debito = centerX;
-          headerY = Math.max(headerY, w.bbox.y1);
-        } else if (clean.includes('credito') || clean.includes('credit')) {
-          headerX.credito = centerX;
-          headerY = Math.max(headerY, w.bbox.y1);
-        } else if (clean.includes('saldo') || clean.includes('balance')) {
-          headerX.saldo = centerX;
-          headerY = Math.max(headerY, w.bbox.y1);
+        const type = classifyHeaderWord(w.text);
+        if (type) {
+          // Ignore "DEBITO CERO RIESGO" inside transaction descriptions (which appear lower down)
+          // Table headers sit in the upper 55% of the image and on the right half (x > 45%)
+          if (w.bbox.x0 > imageWidth * 0.45 && w.bbox.y0 < imageHeight * 0.60) {
+            headers[type] = {
+              centerX: (w.bbox.x0 + w.bbox.x1) / 2,
+              rightX: w.bbox.x1,
+              y0: w.bbox.y0,
+              y1: w.bbox.y1
+            };
+            headerRowY = w.bbox.y1;
+          }
         }
       });
 
-      const foundHeadersCount = [headerX.debito, headerX.credito, headerX.saldo].filter(x => x !== null).length;
+      // 2. If at least 1 or 2 headers were found, triangulate any missing header on the same row
+      const detectedKeys = Object.keys(headers).filter(k => headers[k] !== null);
       const badge = document.getElementById('headerDetectBadge');
 
-      // Fallback X zones if header names were cropped out of the screenshot
-      if (foundHeadersCount < 2) {
-        headerX = {
-          debito: imageWidth * 0.58,
-          credito: imageWidth * 0.74,
-          saldo: imageWidth * 0.90
-        };
-        headerY = 0;
-        badge.innerText = 'Detected Transactions (Estimated Column Zones)';
+      if (detectedKeys.length >= 2) {
+        // Estimate average column spacing (typically ~9-11% of image width)
+        const colStep = imageWidth * 0.095;
+
+        if (!headers.debito && headers.credito) {
+          headers.debito = { centerX: headers.credito.centerX - colStep, rightX: headers.credito.rightX - colStep, y1: headers.credito.y1 };
+        }
+        if (!headers.credito && headers.debito && headers.saldo) {
+          headers.credito = {
+            centerX: (headers.debito.centerX + headers.saldo.centerX) / 2,
+            rightX: (headers.debito.rightX + headers.saldo.rightX) / 2,
+            y1: headers.debito.y1
+          };
+        }
+        if (!headers.saldo && headers.credito) {
+          headers.saldo = { centerX: headers.credito.centerX + colStep, rightX: headers.credito.rightX + colStep, y1: headers.credito.y1 };
+        }
+        headerRowY = Math.max(...Object.values(headers).filter(Boolean).map(h => h.y1));
+        badge.innerText = `Columnas Detectadas (${detectedKeys.length}/3 encabezados encontrados)`;
       } else {
-        badge.innerText = 'Detected Transactions (Matched Header Columns)';
+        // Fallback tuned to standard 3-column right-aligned statements (73%, 82%, 92%)
+        headers = {
+          debito: { centerX: imageWidth * 0.72, rightX: imageWidth * 0.76, y1: 0 },
+          credito: { centerX: imageWidth * 0.82, rightX: imageWidth * 0.86, y1: 0 },
+          saldo: { centerX: imageWidth * 0.91, rightX: imageWidth * 0.95, y1: 0 }
+        };
+        headerRowY = 0;
+        badge.innerText = 'Columnas Estimadas (Posición estándar derecha)';
       }
 
-      // Regex matching numbers with 2 decimal places (dot or comma)
-      const moneyTokenRegex = /^[+-]?\$?\d{1,3}(?:[.,]\d{3})*[.,]\d{2}$/;
+      // Matches numbers like 500.00, 1,951.86, 3,830.95 (allowing leading/trailing table border noise like |500.00)
+      const moneyTokenRegex = /^[|[\](){}]?[+-]?\$?\d{1,3}(?:[.,]\d{3})*[.,]\d{2}[|[\](){}]?$/;
 
-      // 2. Scan lines below the header row and map each number word to the nearest column X
+      // 3. Extract numbers below the header row
       ocrData.lines.forEach(line => {
-        if (line.bbox.y0 < headerY - 5) return; // Skip header line itself
+        if (headerRowY && line.bbox.y0 < headerRowY + 4) return;
+
         const lineText = line.text.trim();
-        if (/total/i.test(lineText)) return; // Skip statement "TOTAL" footer row
+        const upperLine = lineText.toUpperCase();
+
+        // Stop scanning once we hit the "Totales:" summary row at the bottom
+        if (upperLine.includes('TOTALES') || upperLine.includes('TOTAL:')) return;
+
+        // Skip "SALDO ANTERIOR" unless user enabled the checkbox
+        if (!includeSaldoAnterior && upperLine.includes('SALDO ANTERIOR')) return;
+
+        // Build clean description text (strip dates, doc numbers, and amounts for readability)
+        const cleanDesc = lineText
+          .replace(/\d{1,2}-\d{2}-\d{4}/g, '')
+          .replace(/\d{1,3}(?:[.,]\d{3})*[.,]\d{2}/g, '')
+          .replace(/[|]/g, '')
+          .trim() || lineText;
 
         line.words.forEach(word => {
           const token = word.text.trim();
+          // Only look at numbers in the right 40% of the table (ignores "Docto." column like 9676 or 141691)
+          if (word.bbox.x0 < imageWidth * 0.60) return;
+
           if (moneyTokenRegex.test(token)) {
             const val = parseCurrencyString(token);
             if (isNaN(val)) return;
 
+            const wordRightX = word.bbox.x1;
             const wordCenterX = (word.bbox.x0 + word.bbox.x1) / 2;
 
-            // Find closest column header horizontally
+            // Compare distance using weighted right-alignment + center
             let bestCol = 'debito';
-            let minDistance = Infinity;
+            let minDist = Infinity;
 
-            for (const [colName, colX] of Object.entries(headerX)) {
-              if (colX !== null) {
-                const dist = Math.abs(wordCenterX - colX);
-                if (dist < minDistance) {
-                  minDistance = dist;
-                  bestCol = colName;
-                }
+            for (const [colName, colPos] of Object.entries(headers)) {
+              if (!colPos) continue;
+              const dist = Math.abs(wordRightX - colPos.rightX) * 0.7 + Math.abs(wordCenterX - colPos.centerX) * 0.3;
+              if (dist < minDist) {
+                minDist = dist;
+                bestCol = colName;
               }
             }
 
             detectedItems.push({
-              text: lineText,
-              column: bestCol, // 'debito' | 'credito' | 'saldo'
+              text: cleanDesc,
+              column: bestCol,
               amount: Math.abs(val),
               included: true
             });
@@ -481,7 +542,7 @@
       tbody.innerHTML = '';
 
       if (detectedItems.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="4" style="text-align:center; color:#888; padding: 30px;">No amounts detected. Try toggling "Dark Mode" if the screenshot has a dark background.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="4" style="text-align:center; color:#888; padding: 30px;">No se detectaron montos. Asegúrate de que la imagen sea nítida.</td></tr>`;
         updateTotals();
         return;
       }
@@ -491,9 +552,9 @@
         if (!item.included) tr.classList.add('excluded');
         tr.innerHTML = `
           <td><input type="checkbox" ${item.included ? 'checked' : ''} onchange="toggleItem(${index})"></td>
-          <td title="${escapeHtml(item.text)}">${escapeHtml(item.text.slice(0, 42))}${item.text.length > 42 ? '…' : ''}</td>
+          <td title="${escapeHtml(item.text)}">${escapeHtml(item.text.slice(0, 38))}${item.text.length > 38 ? '…' : ''}</td>
           <td>
-            <select class="col-select" onchange="changeColumn(${index}, this.value)">
+            <select class="col-select ${item.column}" onchange="changeColumn(${index}, this.value)">
               <option value="debito" ${item.column === 'debito' ? 'selected' : ''}>Débito</option>
               <option value="credito" ${item.column === 'credito' ? 'selected' : ''}>Crédito</option>
               <option value="saldo" ${item.column === 'saldo' ? 'selected' : ''}>Saldo</option>
@@ -516,7 +577,7 @@
 
     function changeColumn(index, newCol) {
       detectedItems[index].column = newCol;
-      updateTotals();
+      renderTable();
     }
 
     function editAmount(index, val) {
@@ -526,7 +587,7 @@
     }
 
     function addManualRow() {
-      detectedItems.push({ text: 'Manual entry', column: 'debito', amount: 0.00, included: true });
+      detectedItems.push({ text: 'Entrada manual', column: 'debito', amount: 0.00, included: true });
       renderTable();
     }
 
@@ -541,7 +602,7 @@
         }
       });
 
-      const fmt = (n) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      const fmt = (n) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
       document.getElementById('sumDebito').innerText = fmt(sums.debito);
       document.getElementById('sumCredito').innerText = fmt(sums.credito);
