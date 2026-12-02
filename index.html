@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Offline Bank Statement Scanner</title>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      margin: 0;
+      padding: 20px;
+      background: #f4f6f8;
+      color: #222;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Top Control Bar */
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #fff;
+      padding: 14px 20px;
+      border-radius: 8px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .top-bar h2 { margin: 0; font-size: 1.2rem; }
+    .controls { display: flex; align-items: center; gap: 10px; }
+    button {
+      background: #1a73e8;
+      color: white;
+      border: none;
+      padding: 9px 16px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-weight: 500;
+    }
+    button:disabled { background: #b0c4de; cursor: not-allowed; }
+    #status { font-size: 0.9rem; color: #555; font-weight: 500; }
+
+    /* Two-Column Split Layout */
+    .split-container {
+      display: flex;
+      gap: 16px;
+      flex: 1;
+      min-height: 0; /* Allows independent scrolling inside flex children */
+    }
+
+    /* Left Column: Image Preview */
+    .left-panel {
+      flex: 1;
+      background: #fff;
+      border-radius: 8px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .panel-header {
+      font-weight: 600;
+      font-size: 0.95rem;
+      color: #444;
+      padding-bottom: 10px;
+      border-bottom: 1px solid #eee;
+      margin-bottom: 12px;
+      display: flex;
+      justify-content: space-between;
+    }
+    .preview-wrapper {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      background: #fafafa;
+      border: 1px dashed #ccc;
+      border-radius: 6px;
+      padding: 10px;
+    }
+    #previewImg {
+      max-width: 100%;
+      height: auto;
+      display: none;
+      border-radius: 4px;
+    }
+    .placeholder-text {
+      color: #888;
+      margin: auto;
+      text-align: center;
+      padding: 20px;
+    }
+
+    /* Right Column: Amounts Table & Bottom Sum */
+    .right-panel {
+      flex: 1;
+      background: #fff;
+      border-radius: 8px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .right-header {
+      padding: 16px 16px 10px 16px;
+      border-bottom: 1px solid #eee;
+      font-weight: 600;
+      font-size: 0.95rem;
+      color: #444;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .table-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 0 16px;
+    }
+    table { width: 100%; border-collapse: collapse; }
+    th {
+      position: sticky;
+      top: 0;
+      background: #fff;
+      text-align: left;
+      padding: 10px 8px;
+      border-bottom: 2px solid #eee;
+      font-size: 0.85rem;
+      color: #666;
+    }
+    td {
+      padding: 10px 8px;
+      border-bottom: 1px solid #f0f0f0;
+      font-size: 0.95rem;
+    }
+    td.amount-col, th.amount-col { text-align: right; font-variant-numeric: tabular-nums; }
+    tr.excluded { opacity: 0.4; text-decoration: line-through; }
+
+    /* Editable amount input */
+    .edit-amount {
+      width: 95px;
+      text-align: right;
+      padding: 4px 6px;
+      border: 1px solid #ddd;
+      border-radius: 4px;
+      font-size: 0.95rem;
+    }
+
+    /* Pinned Sum Footer at the End */
+    .sum-footer {
+      background: #e8f0fe;
+      border-top: 2px solid #c2d7fa;
+      padding: 16px 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 1.25rem;
+      font-weight: 700;
+      color: #174ea6;
+    }
+
+    canvas { display: none; }
+
+    /* Responsive stack on narrow screens */
+    @media (max-width: 768px) {
+      body { height: auto; }
+      .split-container { flex-direction: column; }
+      .preview-wrapper { max-height: 400px; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="top-bar">
+    <h2>Statement Scanner (Zero AI)</h2>
+    <div class="controls">
+      <input type="file" id="fileInput" accept="image/*">
+      <button id="scanBtn" onclick="processImage()" disabled>Scan & Sum</button>
+    </div>
+    <div id="status">Select or paste (Ctrl+V) a screenshot</div>
+  </div>
+
+  <div class="split-container">
+    <!-- LEFT: Screenshot Preview -->
+    <div class="left-panel">
+      <div class="panel-header">
+        <span>Screenshot Preview</span>
+        <label style="font-weight: normal; font-size: 0.85rem;">
+          <input type="checkbox" id="darkModeToggle"> Dark Mode Screenshot
+        </label>
+      </div>
+      <div class="preview-wrapper" id="dropZone">
+        <div class="placeholder-text" id="placeholderText">
+          Upload, drag & drop, or press <b>Ctrl+V</b> to paste a screenshot
+        </div>
+        <img id="previewImg" alt="Bank statement preview">
+      </div>
+    </div>
+
+    <!-- RIGHT: Extracted Amounts & Bottom Total -->
+    <div class="right-panel">
+      <div class="right-header">
+        <span>Detected Amounts</span>
+        <button onclick="addManualRow()" style="padding: 4px 10px; font-size: 0.8rem; background: #5f6368;">+ Add Row</button>
+      </div>
+
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th style="width: 40px;">Use</th>
+              <th>Line Text</th>
+              <th class="amount-col">Amount</th>
+            </tr>
+          </thead>
+          <tbody id="resultsBody">
+            <tr>
+              <td colspan="3" style="text-align:center; color:#888; padding: 30px;">
+                No amounts scanned yet.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="sum-footer">
+        <span>Total Sum (<span id="itemCount">0</span> items):</span>
+        <span id="totalAmount">$0.00</span>
+      </div>
+    </div>
+  </div>
+
+  <canvas id="preprocessCanvas"></canvas>
+
+  <script>
+    let currentFile = null;
+    let detectedItems = [];
+
+    const fileInput = document.getElementById('fileInput');
+    const previewImg = document.getElementById('previewImg');
+    const placeholderText = document.getElementById('placeholderText');
+    const scanBtn = document.getElementById('scanBtn');
+    const statusEl = document.getElementById('status');
+
+    // Load file into preview immediately upon selection
+    function loadPreview(file) {
+      if (!file || !file.type.startsWith('image/')) return;
+      currentFile = file;
+      previewImg.src = URL.createObjectURL(file);
+      previewImg.style.display = 'block';
+      placeholderText.style.display = 'none';
+      scanBtn.disabled = false;
+      statusEl.innerText = 'Ready to scan';
+    }
+
+    fileInput.addEventListener('change', (e) => loadPreview(e.target.files[0]));
+
+    // Support Ctrl+V / Cmd+V paste anywhere on the page
+    window.addEventListener('paste', (e) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const item of items) {
+        if (item.type.startsWith('image/')) {
+          loadPreview(item.getAsFile());
+          break;
+        }
+      }
+    });
+
+    // Support Drag & Drop onto the left preview box
+    const dropZone = document.getElementById('dropZone');
+    dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.style.borderColor = '#1a73e8'; });
+    dropZone.addEventListener('dragleave', () => { dropZone.style.borderColor = '#ccc'; });
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.style.borderColor = '#ccc';
+      if (e.dataTransfer.files[0]) loadPreview(e.dataTransfer.files[0]);
+    });
+
+    // Pre-process image for Tesseract OCR
+    function preprocessImage(file) {
+      const isDarkMode = document.getElementById('darkModeToggle').checked;
+      return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.getElementById('preprocessCanvas');
+          const ctx = canvas.getContext('2d');
+
+          canvas.width = img.width * 2;
+          canvas.height = img.height * 2;
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+          const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const data = imageData.data;
+
+          for (let i = 0; i < data.length; i += 4) {
+            let r = data[i], g = data[i + 1], b = data[i + 2];
+            if (isDarkMode) {
+              r = 255 - r; g = 255 - g; b = 255 - b;
+            }
+            const avg = 0.299 * r + 0.587 * g + 0.114 * b;
+            const color = avg > 160 ? 255 : (avg < 90 ? 0 : avg);
+            data[i] = data[i + 1] = data[i + 2] = color;
+          }
+          ctx.putImageData(imageData, 0, 0);
+          resolve(canvas.toDataURL('image/png'));
+        };
+        img.src = URL.createObjectURL(file);
+      });
+    }
+
+    async function processImage() {
+      if (!currentFile) return;
+
+      scanBtn.disabled = true;
+      statusEl.innerText = 'Enhancing image...';
+
+      const processedDataUrl = await preprocessImage(currentFile);
+
+      statusEl.innerText = 'Scanning text (local OCR)...';
+      const worker = await Tesseract.createWorker('eng');
+      const { data } = await worker.recognize(processedDataUrl);
+      await worker.terminate();
+
+      parseLines(data.lines);
+      scanBtn.disabled = false;
+      statusEl.innerText = 'Scan complete';
+    }
+
+    function parseLines(lines) {
+      detectedItems = [];
+      const moneyRegex = /([+-]?\s*\$?\s*\d{1,3}(?:,\d{3})*\.\d{2})/g;
+
+      lines.forEach((line) => {
+        const text = line.text.trim();
+        const matches = text.match(moneyRegex);
+
+        if (matches) {
+          const rawAmount = matches[0].replace(/[$,\s]/g, '');
+          const numericValue = parseFloat(rawAmount);
+
+          if (!isNaN(numericValue)) {
+            detectedItems.push({
+              text: text,
+              amount: Math.abs(numericValue),
+              included: true
+            });
+          }
+        }
+      });
+
+      renderTable();
+    }
+
+    function renderTable() {
+      const tbody = document.getElementById('resultsBody');
+      tbody.innerHTML = '';
+
+      if (detectedItems.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="3" style="text-align:center; color:#888; padding: 30px;">No currency amounts detected. Try toggling "Dark Mode Screenshot" if the image has a dark background.</td></tr>`;
+        updateTotal();
+        return;
+      }
+
+      detectedItems.forEach((item, index) => {
+        const tr = document.createElement('tr');
+        if (!item.included) tr.classList.add('excluded');
+        tr.innerHTML = `
+          <td><input type="checkbox" ${item.included ? 'checked' : ''} onchange="toggleItem(${index})"></td>
+          <td>${escapeHtml(item.text)}</td>
+          <td class="amount-col">
+            $<input type="number" step="0.01" class="edit-amount" value="${item.amount.toFixed(2)}" onchange="editAmount(${index}, this.value)">
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      updateTotal();
+    }
+
+    function toggleItem(index) {
+      detectedItems[index].included = !detectedItems[index].included;
+      renderTable();
+    }
+
+    function editAmount(index, val) {
+      const parsed = parseFloat(val);
+      detectedItems[index].amount = isNaN(parsed) ? 0 : parsed;
+      updateTotal();
+    }
+
+    function addManualRow() {
+      detectedItems.push({ text: 'Manual entry', amount: 0.00, included: true });
+      renderTable();
+    }
+
+    function updateTotal() {
+      const activeItems = detectedItems.filter(item => item.included);
+      const sum = activeItems.reduce((acc, item) => acc + item.amount, 0);
+      document.getElementById('itemCount').innerText = activeItems.length;
+      document.getElementById('totalAmount').innerText = `$${sum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    }
+  </script>
+</body>
+</html>
